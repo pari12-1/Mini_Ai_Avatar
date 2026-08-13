@@ -71,7 +71,7 @@ if it answers the user's question.
     # ==================================================
 
     prompt = f"""
-You are Nova, an intelligent AI Avatar assistant.
+You are Nyra, an intelligent AI Avatar assistant.
 
 ==================================================
 

@@ -4,7 +4,7 @@ import os
 
 # Load once when server starts
 model = WhisperModel(
-    "tiny",
+    "base.en",
     device="cpu",
     compute_type="int8"
 )

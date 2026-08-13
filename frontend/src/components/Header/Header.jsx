@@ -9,7 +9,7 @@ export default function Header() {
         </div>
 
         <div className="logo-text">
-          <h1>Nova AI</h1>
+          <h1>Nyra AI</h1>
           <p>Your Intelligent Assistant</p>
         </div>
       </div>

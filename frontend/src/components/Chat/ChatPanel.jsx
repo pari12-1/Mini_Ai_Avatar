@@ -478,7 +478,7 @@ return (
         </div>
 
         <div className="chat-title-text">
-            <h2>Nova AI</h2>
+            <h2>Nyra AI</h2>
             <p>Your Intelligent Assistant</p>
         </div>
 
@@ -577,7 +577,7 @@ return (
               </div>
 
               <span className="thinking-text">
-                Nova is thinking...
+                Nyra is thinking...
               </span>
 
             </div>
@@ -712,10 +712,10 @@ return (
           disabled={isThinking || isUploading}
           placeholder={
             isThinking
-              ? "Nova is thinking..."
+              ? "Nyra is thinking..."
               : uploadedFile
               ? `Ask anything about "${uploadedFile.name}"`
-              : "Message Nova..."
+              : "Message Nyra..."
           }
           value={input}
           onChange={(e) => setInput(e.target.value)}

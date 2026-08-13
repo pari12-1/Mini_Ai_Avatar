@@ -34,7 +34,7 @@ client = OpenAI(
 # ============================================================
 
 SYSTEM_PROMPT = """
-You are Nova, an intelligent AI Avatar assistant.
+You are Nyra, an intelligent AI Avatar assistant.
 RESPONSE STYLE
 
 Speak like a knowledgeable human assistant.
@@ -336,7 +336,8 @@ def generate_response(user_message, memories,  document_results=None, web_result
     response = client.chat.completions.create(
 
        model="poolside/laguna-s-2.1:free",
-       #model="google/gemma-3-4b-it:free",
+        #model="google/gemma-3-4b-it:free",
+      
 
         temperature=0.7,
 
