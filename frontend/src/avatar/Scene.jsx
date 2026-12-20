@@ -1,15 +1,13 @@
 import { Canvas } from "@react-three/fiber";
 import { Suspense } from "react";
-import { OrbitControls } from "@react-three/drei";
+import { Html, OrbitControls } from "@react-three/drei";
 
 import Mixamo from "./Mixamo";
-import { useAvatar } from "./AvatarContext";
+import { useAvatar } from "./useAvatar";
 
 export default function Scene() {
 
   const { animation } = useAvatar();
-
-  console.log("Scene animation:", animation);
 
   return (
     <Canvas
@@ -24,7 +22,7 @@ export default function Scene() {
       }}
     >
 
-      <Suspense fallback={null}>
+      <Suspense fallback={<Html center><span className="avatar-loading">Loading avatar…</span></Html>}>
 
         <ambientLight intensity={0.8} />
 

@@ -51,6 +51,11 @@
     position: relative;
 }
 
+.avatar-loading {
+    color: #cbd5e1;
+    white-space: nowrap;
+}
+
 @keyframes pulse {
     0% {
         transform: scale(1);

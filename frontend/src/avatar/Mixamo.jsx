@@ -1,4 +1,4 @@
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useMemo } from "react";
 import {
   useGLTF,
   useFBX,
@@ -26,49 +26,21 @@ export default function Mixamo({ emotion = "Idle" }) {
   const angry = useFBX("/animations/Angry.fbx");
   const speaking = useFBX("/animations/Speaking.fbx");
 
-  // ==========================================================
-  // Rename Animations
-  // ==========================================================
+  const clips = useMemo(() => [
+    [idle, "Idle"],
+    [happy, "Happy"],
+    [thinking, "Thinking"],
+    [sad, "Sad"],
+    [angry, "Angry"],
+    [speaking, "Speaking"],
+  ].flatMap(([asset, name]) => {
+    const clip = asset.animations[0]?.clone();
+    if (!clip) return [];
+    clip.name = name;
+    return [clip];
+  }), [idle, happy, thinking, sad, angry, speaking]);
 
-  if (idle.animations.length) {
-    idle.animations[0].name = "Idle";
-  }
-
-  if (happy.animations.length) {
-    happy.animations[0].name = "Happy";
-  }
-
-  if (thinking.animations.length) {
-    thinking.animations[0].name = "Thinking";
-  }
-
-  if (sad.animations.length) {
-    sad.animations[0].name = "Sad";
-  }
-
-  if (angry.animations.length) {
-    angry.animations[0].name = "Angry";
-  }
-
-  if (speaking.animations.length) {
-    speaking.animations[0].name = "Speaking";
-  }
-
-  // ==========================================================
-  // Register Animations
-  // ==========================================================
-
-  const { actions } = useAnimations(
-    [
-      idle.animations[0],
-      happy.animations[0],
-      thinking.animations[0],
-      sad.animations[0],
-      angry.animations[0],
-      speaking.animations[0],
-    ],
-    group
-  );
+  const { actions } = useAnimations(clips, group);
 
   // ==========================================================
   // Enable Shadows
@@ -90,9 +62,6 @@ export default function Mixamo({ emotion = "Idle" }) {
   useEffect(() => {
     if (!actions) return;
 
-    console.log("Emotion:", emotion);
-    console.log("Available:", Object.keys(actions));
-
     const nextAction = actions[emotion] || actions["Idle"];
 
     if (!nextAction) {
@@ -109,7 +78,6 @@ export default function Mixamo({ emotion = "Idle" }) {
     }
 
     nextAction.reset();
-    nextAction.enabled = true;
     nextAction.setEffectiveWeight(1);
     nextAction.setEffectiveTimeScale(1);
     nextAction.fadeIn(0.3);

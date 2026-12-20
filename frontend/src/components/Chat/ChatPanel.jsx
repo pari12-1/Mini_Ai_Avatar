@@ -2,468 +2,282 @@ import { useState, useEffect, useRef } from "react";
 import "./ChatPanel.css";
 import axios from "axios";
 import HistoryPanel from "./HistoryPanel";
-import { useAvatar } from "../../avatar/AvatarContext";
+import { useAvatar } from "../../avatar/useAvatar";
 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
-const API_URL = "http://127.0.0.1:8000";
+const defaultMessages = [
+  {
+    sender: "ai",
+    text: "Hello! I am your AI Avatar. How can I help you today?",
+  },
+];
+
+const emotionAnimations = {
+  happy: "Happy",
+  sad: "Sad",
+  angry: "Angry",
+  thinking: "Thinking",
+  neutral: "Speaking",
+};
+
+function loadHistory() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("chatHistory"));
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function errorMessage(error, fallback) {
+  const detail = error.response?.data?.detail;
+  return typeof detail === "string" ? detail : fallback;
+}
+
 export default function ChatPanel() {
-  const {
-    setAnimation,
-    playThinking,
-    playTalking,
-    playIdle,
-  } = useAvatar();
-  //------------------------------------------------
-  // Default Chat
-  //------------------------------------------------
-  const defaultMessages = [
-    {
-      sender: "ai",
-      text: "Hello! I am your AI Avatar. How can I help you today?",
-    },
-  ];
-  //------------------------------------------------
-  // States
-  //------------------------------------------------
+  const { setAnimation } = useAvatar();
   const [messages, setMessages] = useState(defaultMessages);
   const [input, setInput] = useState("");
   const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
-  const [history, setHistory] = useState([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [history, setHistory] = useState(loadHistory);
   const [showHistory, setShowHistory] = useState(false);
   const [currentChatId, setCurrentChatId] = useState(null);
+  const [uploadedFile, setUploadedFile] = useState(null);
   const bottomRef = useRef(null);
   const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
-  const [isMuted, setIsMuted] = useState(false);
   const audioRef = useRef(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadedFile,setUploadedFile]=useState(null);
+  const mutedRef = useRef(false);
+  const isBusy = isRecording || isTranscribing || isThinking || isUploading;
 
-  //------------------------------------------------
-    // Avatar Animation Helpers
-    //------------------------------------------------
+  // Keep document context for follow-ups, but preview only unsent files.
+  const pendingFile = uploadedFile && !messages.some((message) => message.file?.id === uploadedFile.id)
+    ? uploadedFile
+    : null;
 
-    const playAvatarAnimation = (emotion) => {
-
-        switch (emotion) {
-
-            case "Happy":
-                setAnimation("Happy");
-                break;
-
-            case "Sad":
-                setAnimation("Sad");
-                break;
-
-            case "Angry":
-                setAnimation("Angry");
-                break;
-
-            case "Thinking":
-                setAnimation("Thinking");
-                break;
-
-            default:
-                setAnimation("Speaking");
-                break;
-        }
-
-    };
-
-    const stopAvatarAnimation = () => {
-
-        setAnimation("Idle");
-
-    };
-
-  //------------------------------------------------
-  // Load History
-  //------------------------------------------------
   useEffect(() => {
-    const savedHistory =
-      JSON.parse(localStorage.getItem("chatHistory")) || [];
-    setHistory(savedHistory);
-  }, []);
-  //------------------------------------------------
-  // Auto Scroll
-  //------------------------------------------------
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({
-      behavior: "smooth",
-    });
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
-  //------------------------------------------------
-  // Save Conversation
-  //------------------------------------------------
-  const saveConversation = (chatMessages) => {
-    if (chatMessages.length <= 1) return;
-    let updatedHistory = [...history];
+
+  function updateHistory(updated) {
+    setHistory(updated);
+    try {
+      localStorage.setItem("chatHistory", JSON.stringify(updated));
+    } catch (error) {
+      console.warn("Chat history could not be saved in this browser.", error);
+    }
+  }
+
+  function saveConversation(chatMessages) {
+    const id = currentChatId ?? Date.now();
+    const conversation = {
+      id,
+      title: chatMessages.find((message) => message.sender === "user")?.text.slice(0, 30)
+        || "New Chat",
+      date: history.find((chat) => chat.id === id)?.date ?? new Date().toLocaleString(),
+      messages: chatMessages,
+      document: uploadedFile,
+    };
+
     if (currentChatId === null) {
-      const newConversation = {
-        id: Date.now(),
-        title:
-          chatMessages.find((m) => m.sender === "user")?.text.substring(0, 30) ||
-          "New Chat",
-        date: new Date().toLocaleString(),
-        messages: chatMessages,
-      };
-      updatedHistory.unshift(newConversation);
-      setCurrentChatId(newConversation.id);
+      setCurrentChatId(id);
+      updateHistory([conversation, ...history]);
     } else {
-      updatedHistory = updatedHistory.map((chat) => {
-        if (chat.id === currentChatId) {
-          return {
-            ...chat,
-            messages: chatMessages,
-          };
-        }
-        return chat;
+      updateHistory(history.map((chat) => chat.id === id ? conversation : chat));
+    }
+  }
+
+  function stopSpeech() {
+    const audio = audioRef.current;
+    audioRef.current = null;
+    audio?.pause();
+  }
+
+  function playSpeech(source, emotion) {
+    if (!source) {
+      setAnimation("Idle");
+      return;
+    }
+
+    const audio = new Audio(source);
+    audioRef.current = audio;
+    audio.muted = mutedRef.current;
+    const finish = () => {
+      if (audioRef.current === audio) setAnimation("Idle");
+    };
+    audio.onplay = () => {
+      if (audioRef.current === audio) {
+        setAnimation(emotionAnimations[emotion?.toLowerCase()] || "Speaking");
+      }
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
+    audio.play().catch(finish);
+  }
+
+  function toggleMute() {
+    mutedRef.current = !mutedRef.current;
+    setIsMuted(mutedRef.current);
+    if (audioRef.current) audioRef.current.muted = mutedRef.current;
+  }
+
+  async function sendMessage(customMessage = input) {
+    const text = customMessage.trim();
+    if (!text || isThinking || isUploading) return;
+
+    stopSpeech();
+    const file = pendingFile;
+    const pending = [
+      ...messages,
+      { sender: "user", text, file },
+    ];
+    setMessages([...pending, { sender: "ai", loading: true }]);
+    setInput("");
+    setIsThinking(true);
+    setAnimation("Thinking");
+
+    try {
+      const { data } = await axios.post("/chat", {
+        message: text,
+        document_id: uploadedFile?.id ?? null,
       });
-    }
-    setHistory(updatedHistory);
-    localStorage.setItem(
-      "chatHistory",
-      JSON.stringify(updatedHistory)
-    );
-  };
-  //------------------------------------------------
-// Send Message
-//------------------------------------------------
-const sendMessage = async (customMessage = null) => {
-    if (isThinking) return;
-    const userText = customMessage || input.trim();
-    if (!userText) return;
-
-    // Stop current speech immediately
-    if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-    }
-  // User message
-  const userMessage = {
-    sender: "user",
-    text: userText,
-    file: uploadedFile
-        ? {
-            name: uploadedFile.name,
-            size: uploadedFile.size,
-            type: uploadedFile.type
-        }
-        : null,
-};
-  // Temporary AI thinking bubble
-  const thinkingMessage = {
-    sender: "ai",
-    text: "Thinking...",
-    loading: true,
-  };
-  const updatedMessages = [
-    ...messages,
-    userMessage,
-    thinkingMessage,
-  ];
-  setMessages(updatedMessages);
-  setInput("");
-  setUploadedFile(null);
-  setIsThinking(true);
-  // Avatar Thinking Animation
-  setAnimation("Thinking");
-  try {
-    const res = await axios.post(
-      `${API_URL}/chat`,
-      {
-        message: userText,
-      }
-    );
-    
-    const emotionMap = {
-    happy: "Happy",
-    sad: "Sad",
-    angry: "Angry",
-    thinking: "Thinking",
-    neutral: "Speaking",
-    };
-
-    const avatarEmotion =
-        emotionMap[(res.data.emotion || "").toLowerCase()] ||
-        "Speaking";
-        
-  // ============================
-// Play TTS Audio
-// ============================
-
-if (res.data.audio) {
-
-    if (audioRef.current) {
-
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-
-    }
-
-    audioRef.current = new Audio(API_URL + res.data.audio);
-
-   // Mute state only
-    audioRef.current.muted = isMuted;
-
-    // Start animation when audio actually starts
-    audioRef.current.onplay = () => {
-
-        playAvatarAnimation(avatarEmotion);
-
-    };
-
-    // Stop animation when audio finishes
-    audioRef.current.onended = () => {
-
-        stopAvatarAnimation();
-
-    };
-
-    // Audio error
-    audioRef.current.onerror = (e) => {
-
-        console.error("Audio Error:", e);
-
-        stopAvatarAnimation();
-
-    };
-
-    // Play audio
-    audioRef.current.play().catch((err) => {
-
-        console.error(err);
-
-    });
-
-}
-else {
-
-    playAvatarAnimation(avatarEmotion);
-
-    setTimeout(() => {
-
-        stopAvatarAnimation();
-
-    }, 2500);
-
-}
-// Debug
-console.log("Backend Emotion:", res.data.emotion);
-console.log("Avatar Animation:", avatarEmotion);
-    
-    // Remove thinking bubble
-    const finalMessages = [
-      ...updatedMessages.slice(0, -1),
-      {
+      const finalMessages = [...pending, { sender: "ai", text: data.reply, emotion: data.emotion }];
+      setMessages(finalMessages);
+      saveConversation(finalMessages);
+      playSpeech(data.audio, data.emotion);
+    } catch (error) {
+      setMessages([...pending, {
         sender: "ai",
-        text: res.data.reply,
-        emotion: res.data.emotion,
-      },
-    ];
-    
-    setMessages(finalMessages);
-    
-    saveConversation(finalMessages);
-    
-    // Play emotion animation
-  
-    setIsThinking(false);
-
-  } catch (err) {
-    // Remove thinking bubble
-    const finalMessages = [
-      ...updatedMessages.slice(0, -1),
-      {
-        sender: "ai",
-        text:
-          "Something went wrong!! ",
-      },
-    ];
-    setMessages(finalMessages);
-    saveConversation(finalMessages);
-    setAnimation("Idle");
-    setIsThinking(false);
-    console.error(err);
+        text: errorMessage(error, "Could not get a reply. Try again."),
+      }]);
+      setAnimation("Idle");
+    } finally {
+      setIsThinking(false);
+    }
   }
-};
-  //------------------------------------------------
-  // Speech To Text
-  //------------------------------------------------
- const startListening = async () => {
-  if (isThinking) return;
 
-  if (isRecording) {
-    mediaRecorderRef.current.stop();
-    setIsRecording(false);
-    return;
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-    },
-});
-    const mediaRecorder = new MediaRecorder(stream);
-    mediaRecorderRef.current = mediaRecorder;
-    audioChunksRef.current = [];
-    mediaRecorder.ondataavailable = (event) => {
-      if (event.data.size > 0) {
-        audioChunksRef.current.push(event.data);
-      }
-    };
-    mediaRecorder.onstop = async () => {
-      const audioBlob = new Blob(
-        audioChunksRef.current,
-        {
-          type: "audio/webm",
-        }
-      );
-      const formData = new FormData();
-      formData.append(
-        "file",
-        audioBlob,
-        "speech.webm"
-      );
-      try {
-        // Speech → Text
-        const speechResponse = await axios.post(
-          `${API_URL}/speech`,
-          formData,
-          {
-            headers: {
-              "Content-Type": "multipart/form-data",
-            },
+  async function startListening() {
+    if (isRecording) {
+      mediaRecorderRef.current.stop();
+      return;
+    }
+
+    let stream;
+    try {
+      stopSpeech();
+      setAnimation("Idle");
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      const recorder = new MediaRecorder(stream);
+      const chunks = [];
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) chunks.push(event.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        setIsRecording(false);
+        setIsTranscribing(true);
+        try {
+          const formData = new FormData();
+          formData.append("file", new Blob(chunks, { type: recorder.mimeType }), "speech");
+          const { data } = await axios.post("/speech", formData);
+          if (data.text) {
+            await sendMessage(data.text);
+          } else {
+            setMessages((previous) => [...previous, { sender: "ai", text: "No speech was detected." }]);
           }
-        );
-        const transcript = speechResponse.data.text;
-        if (transcript) {
-         //setInput(transcript);
-         // Send automatically
-          sendMessage(transcript);
+        } catch (error) {
+          setMessages((previous) => [...previous, {
+            sender: "ai",
+            text: errorMessage(error, "Could not transcribe the recording."),
+          }]);
+        } finally {
+          setIsTranscribing(false);
         }
-      } catch (err) {
-        console.error(err);
-      }
-      stream.getTracks().forEach((track) => track.stop());
-    };
-    mediaRecorder.start(250);
-    setIsRecording(true);
-  } catch (err) {
-    console.error(err);
-    alert("Unable to access microphone.");
+      };
+      recorder.start(250);
+      setIsRecording(true);
+    } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      setMessages((previous) => [...previous, {
+        sender: "ai",
+        text: "Unable to access the microphone.",
+      }]);
+    }
   }
-};
-  //------------------------------------------------
-  // New Chat
-  //------------------------------------------------
- const startNewChat = () => {
+
+  function startNewChat() {
+    stopSpeech();
     setMessages(defaultMessages);
     setCurrentChatId(null);
     setShowHistory(false);
     setUploadedFile(null);
     setInput("");
     setAnimation("Idle");
-};
-  //------------------------------------------------
-  // Load Conversation
-  //------------------------------------------------
-  const loadConversation = (chat) => {
+  }
+
+  function loadConversation(chat) {
+    stopSpeech();
     setMessages(chat.messages);
     setCurrentChatId(chat.id);
+    setUploadedFile(chat.document ?? null);
     setShowHistory(false);
-  };
-  //------------------------------------------------
-  // Delete Conversation
-  //------------------------------------------------
-  const deleteConversation = (id) => {
-    const updated =
-      history.filter((chat) => chat.id !== id);
-    setHistory(updated);
-    localStorage.setItem(
-      "chatHistory",
-      JSON.stringify(updated)
-    );
-    if (currentChatId === id) {
-      startNewChat();
+    setAnimation("Idle");
+  }
+
+  function deleteConversation(id) {
+    updateHistory(history.filter((chat) => chat.id !== id));
+    if (currentChatId === id) startNewChat();
+  }
+
+  function removeDocument() {
+    setUploadedFile(null);
+    if (currentChatId !== null) {
+      updateHistory(history.map((chat) => chat.id === currentChatId ? { ...chat, document: null } : chat));
     }
-  };
+  }
 
+  async function uploadDocument(event) {
+    const fileInput = event.target;
+    const file = fileInput.files[0];
+    if (!file) return;
 
-    // ======================================================
-    // Upload Document
-    // ======================================================
+    setIsUploading(true);
+    const formData = new FormData();
+    formData.append("file", file);
 
-    const uploadDocument = async (event) => {
-
-      const file = event.target.files[0];
-
-      if (!file) return;
-
-      setUploadedFile(file);
-      setIsUploading(true);
-
-      const formData = new FormData();
-      formData.append("file", file);
-
-      try {
-
-        const response = await axios.post(
-          `${API_URL}/upload`,
-          formData,
-          {
-            headers: {
-              "Content-Type": "multipart/form-data",
-            },
-          }
-        );
-
-        // Show uploaded file as a user attachment
-        
-          setUploadedFile(file);
-        // Don't send any prompt automatically.
-        // Let the user type their own question.
-
-        // Optional: focus the text box
-        document.querySelector(".chat-input-container input")?.focus();
-
-      } catch (err) {
-
-        console.error(err);
-
-        let errorMessage = "Failed to upload document.";
-
-        if (err.response?.data?.detail) {
-          errorMessage = err.response.data.detail;
-        }
-
-        setMessages(prev => [
-          ...prev,
-          {
-            sender: "ai",
-            text: `❌ ${errorMessage}`
-          }
-        ]);
-        setUploadedFile(null);
-      } finally {
-
-        setIsUploading(false);
-
-        event.target.value = "";
-
+    try {
+      const { data } = await axios.post("/upload", formData);
+      const document = {
+        id: data.document_id,
+        name: data.filename,
+        size: file.size,
+        type: file.type,
+      };
+      setUploadedFile(document);
+      if (currentChatId !== null) {
+        updateHistory(history.map((chat) => chat.id === currentChatId ? { ...chat, document } : chat));
       }
+    } catch (error) {
+      setMessages((previous) => [...previous, {
+        sender: "ai",
+        text: errorMessage(error, "Failed to upload the document."),
+      }]);
+    } finally {
+      setIsUploading(false);
+      fileInput.value = "";
+    }
+  }
 
-    };
- //------------------------------------------------
-// UI
-//------------------------------------------------
 return (
   <section className="chat-panel">
     <div className="chat-card">
@@ -489,6 +303,7 @@ return (
           <button
             className="new-chat-btn"
             onClick={startNewChat}
+            disabled={isBusy}
           >
             + New Chat
           </button>
@@ -496,6 +311,7 @@ return (
           <button
             className="history-btn"
             onClick={() => setShowHistory(true)}
+            disabled={isBusy}
           >
             History
           </button>
@@ -503,17 +319,7 @@ return (
           <button
             className="history-btn"
             title={isMuted ? "Unmute" : "Mute"}
-            onClick={() => {
-
-              const muted = !isMuted;
-
-              setIsMuted(muted);
-
-              if (audioRef.current) {
-                audioRef.current.muted = muted;
-              }
-
-            }}
+            onClick={toggleMute}
           >
             {isMuted ? "🔇" : "🔊"}
           </button>
@@ -555,7 +361,7 @@ return (
                 <div className="message-file-size">
                   {msg.file.type === "application/pdf"
                     ? "PDF"
-                    : "FILE"
+                    : "DOCX"
                   }
                   {" • "}
                   {(msg.file.size / 1024 / 1024).toFixed(2)} MB
@@ -563,6 +369,18 @@ return (
 
               </div>
 
+              {uploadedFile?.id === msg.file.id && uploadedFile && (
+                <button
+                  type="button"
+                  className="remove-file-btn"
+                  disabled={isBusy}
+                  onClick={removeDocument}
+                  title="Stop using this document for follow-up questions"
+                  aria-label="Stop using this document for follow-up questions"
+                >
+                  ×
+                </button>
+              )}
             </div>
           )}
 
@@ -646,7 +464,7 @@ return (
 
       {/* Selected File Preview */}
 
-      {uploadedFile && (
+      {pendingFile && (
         <div className="uploaded-file-card">
 
           <div className="uploaded-file-left">
@@ -655,11 +473,11 @@ return (
 
             <div>
               <div className="uploaded-file-name">
-                {uploadedFile.name}
+                {pendingFile.name}
               </div>
 
               <div className="uploaded-file-type">
-                PDF • {(uploadedFile.size / 1024 / 1024).toFixed(2)} MB
+                {pendingFile.name.toLowerCase().endsWith(".pdf") ? "PDF" : "DOCX"} • {(pendingFile.size / 1024 / 1024).toFixed(2)} MB
               </div>
             </div>
 
@@ -667,7 +485,9 @@ return (
 
           <button
             className="remove-file-btn"
-            onClick={() => setUploadedFile(null)}
+            onClick={removeDocument}
+            disabled={isBusy}
+            aria-label="Remove document"
           >
             ✕
           </button>
@@ -683,7 +503,7 @@ return (
           id="file-upload"
           type="file"
           hidden
-          accept=".pdf,.doc,.docx"
+          accept=".pdf,.docx"
           onChange={uploadDocument}
         />
 
@@ -692,7 +512,7 @@ return (
         <button
           type="button"
           className="upload-button"
-          disabled={isUploading}
+          disabled={isBusy}
           onClick={() =>
             document.getElementById("file-upload").click()
           }
@@ -709,12 +529,13 @@ return (
 
         <input
           type="text"
-          disabled={isThinking || isUploading}
+          disabled={isBusy}
+          maxLength={6000}
           placeholder={
             isThinking
               ? "Nyra is thinking..."
-              : uploadedFile
-              ? `Ask anything about "${uploadedFile.name}"`
+              : pendingFile
+              ? `Ask anything about "${pendingFile.name}"`
               : "Message Nyra..."
           }
           value={input}
@@ -733,8 +554,8 @@ return (
             isRecording ? "recording" : ""
           }`}
           onClick={startListening}
-          disabled={isThinking || isUploading}
-          title="Voice"
+          disabled={isThinking || isUploading || isTranscribing}
+          title={isRecording ? "Stop recording" : "Voice"}
         >
           {isRecording ? "⏹" : "🎙️"}
         </button>
@@ -744,11 +565,8 @@ return (
         <button
           type="button"
           className="send-btn"
-          onClick={() => {
-            console.log("SEND BUTTON CLICKED");
-            sendMessage();
-          }}
-          disabled={isThinking || isUploading}
+          onClick={() => sendMessage()}
+          disabled={isBusy}
           title="Send"
         >
           ➤
@@ -759,9 +577,9 @@ return (
       <div className="chat-footer">
 
         <span>
-          {uploadedFile
-            ? `${uploadedFile.type === "application/pdf" ? "📕" : "📘"} Selected: ${uploadedFile.name}`
-            : "📄 PDF / DOC / DOCX Supported"}
+          {pendingFile
+            ? `${pendingFile.type === "application/pdf" ? "📕" : "📘"} Selected: ${pendingFile.name}`
+            : "📄 PDF / DOCX Supported"}
         </span>
 
         <span>

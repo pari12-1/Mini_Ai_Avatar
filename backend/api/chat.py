@@ -1,117 +1,93 @@
-from fastapi import APIRouter
-from pydantic import BaseModel
+import logging
+from typing import Annotated
+from uuid import UUID
 
-from services.llm_service import generate_response
-import services.document_service as document_service
-from services.memory_service import search_memory, save_memory
+from fastapi import APIRouter, Depends, HTTPException, Response
+from openai import APIError, APIStatusError
+from pydantic import BaseModel, StringConstraints
+
+from api.session import browser_session
+from services.document_service import search_documents
+from services.llm_service import ReplyError, generate_response
+from services.memory_service import save_memory, search_memory
+from services.router_service import needs_web_search
+from services.tts_service import text_to_speech
+from services.web_service import search_web
+from settings import OPENROUTER_API_KEY, TAVILY_API_KEY
+
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class ChatRequest(BaseModel):
-    message: str
-
-
-DOCUMENT_KEYWORDS = [
-    "pdf",
-    "document",
-    "file",
-    "chapter",
-    "unit",
-    "notes",
-    "topic",
-    "this",
-    "summary",
-    "summarize",
-    "summarise",
-    "important",
-    "question",
-    "questions",
-    "important question",
-    "important questions",
-    "imp question",
-    "imp questions",
-    "mcq",
-    "mcqs",
-    "key point",
-    "key points",
-    "from this",
-    "from document",
-    "from the document",
-    "explain this",
-]
-
-
-def is_document_request(message: str) -> bool:
-    message = message.lower().strip()
-
-    if any(keyword in message for keyword in DOCUMENT_KEYWORDS):
-        return True
-
-    short_commands = [
-        "summary",
-        "summarize",
-        "summarise",
-        "important questions",
-        "imp questions",
-        "mcq",
-        "mcqs",
-        "notes",
-        "key points",
-        "important",
-        "questions",
-    ]
-
-    if len(message.split()) <= 5:
-        return any(command in message for command in short_commands)
-
-    return False
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
+    document_id: UUID | None = None
 
 
 @router.post("/chat")
-def chat(request: ChatRequest):
+def chat(
+    request: ChatRequest,
+    response: Response,
+    session_id: Annotated[str, Depends(browser_session)],
+):
+    if not OPENROUTER_API_KEY:
+        raise HTTPException(status_code=503, detail="Chat is unavailable until OpenRouter is configured.")
 
-    user_message = request.message.strip()
+    response.headers["Cache-Control"] = "no-store"
+    memories = []
+    document_results = []
+    web_results = None
 
-    print("\n==============================")
-    print("USER MESSAGE:", user_message)
-    print("==============================")
+    if request.document_id:
+        try:
+            document_results = search_documents(session_id, str(request.document_id), request.message)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        memories = search_memory(session_id, request.message)
+    elif needs_web_search(request.message):
+        if not TAVILY_API_KEY:
+            raise HTTPException(status_code=503, detail="Live web search is unavailable until Tavily is configured.")
+        try:
+            web_results = search_web(request.message)
+        except Exception as error:
+            logger.warning("Web search failed (%s)", type(error).__name__)
+            raise HTTPException(status_code=502, detail="Live web search is temporarily unavailable.") from error
+    else:
+        memories = search_memory(session_id, request.message)
 
-    print("1️⃣ Searching memory...")
-    memories = search_memory(user_message)
-    print("✅ Memory done")
+    try:
+        result = generate_response(
+            user_message=request.message,
+            memories=memories,
+            document_results=document_results,
+            web_results=web_results,
+        )
+    except APIStatusError as error:
+        logger.warning("OpenRouter returned status %s", error.status_code)
+        if error.status_code == 429:
+            raise HTTPException(status_code=429, detail="The chat provider is busy. Try again later.") from error
+        raise HTTPException(status_code=502, detail="The chat provider could not complete the request.") from error
+    except ReplyError as error:
+        logger.warning("Chat response issue=%s", error)
+        if str(error) == "filtered":
+            raise HTTPException(status_code=422, detail="Please rephrase your message.") from error
+        raise HTTPException(status_code=502, detail="No usable reply received. Please try again.") from error
+    except ValueError as error:
+        # Log the origin without recording user messages or credentials.
+        import traceback
+        frame = traceback.extract_tb(error.__traceback__)[-1]
+        logger.error("Chat processing ValueError in %s at line %d", frame.name, frame.lineno)
+        raise HTTPException(status_code=500, detail="Chat processing failed.") from error
+    except APIError as error:
+        logger.warning("OpenRouter request failed (%s)", type(error).__name__)
+        raise HTTPException(status_code=502, detail="The chat provider could not complete the request.") from error
 
-    print("2️⃣ Searching documents...")
-    document_results = document_service.search_documents(user_message)
-    print("✅ Document search done")
+    audio = None
+    try:
+        audio = text_to_speech(result["reply"])
+    except Exception as error:
+        logger.warning("Speech synthesis failed (%s)", type(error).__name__)
 
-    if (
-        document_service.ACTIVE_DOCUMENT is None
-        and is_document_request(user_message)
-    ):
-        return {
-            "reply": (
-                "I don't have a document open right now. "
-                "Please upload a PDF, and I'll be happy to summarize it, "
-                "answer questions, explain topics, generate MCQs, "
-                "important questions, notes, or anything else you need."
-            ),
-            "emotion": "neutral",
-        }
-
-    print("3️⃣ Calling LLM...")
-
-    result = generate_response(
-        user_message=user_message,
-        memories=memories,
-        document_results=document_results,
-    )
-
-    print("✅ LLM returned")
-
-    print("4️⃣ Saving memory...")
-    save_memory(user_message, result["reply"])
-
-    print("✅ Finished")
-
-    return result
+    save_memory(session_id, request.message, result["reply"])
+    return {**result, "memory": memories, "audio": audio}

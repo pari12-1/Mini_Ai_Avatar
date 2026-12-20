@@ -1,45 +1,33 @@
-# Backend Framework
-fastapi
-uvicorn[standard]
+# Mini AI Avatar | Python 3.11 (64-bit)
+# API and configuration
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+python-dotenv==1.2.4
+python-multipart==0.0.37
 
-# Environment Variables
-python-dotenv
+# OpenRouter and web search
+openai==3.74.1
+tavily-python==0.8.5
 
-# HTTP Requests
-requests
-httpx
+# Document processing and vector storage
+chromadb==1.5.9
+pypdf==7.4.2
+python-docx==1.2.0
+langchain-text-splitters==1.2.0
 
-# LLM
-openai
-tavily-python
+# Embeddings and emotion classification
+torch==2.16.0
+transformers==4.57.6
+sentence-transformers==5.7.0
 
-# Memory
-chromadb
+# Speech recognition and synthesis
+faster-whisper==1.2.1
+piper-tts==1.9.2
 
-# Embeddings
-sentence-transformers
-torch
-
-# Speech-to-Text
-faster-whisper
-sounddevice
-numpy
-av
-
-# Text-to-Speech
-piper-tts
-
-# File Uploads
-python-multipart
-
-# Validation
-pydantic
-
-# CORS
-starlette
-
-#pdf
-pypdf
-python-docx
-langchain-text-splitters
-sentence-transformers
+# Supporting packages for Python 3.11
+numpy==2.4.6
+av==18.1.1
+onnxruntime==1.32.0
+huggingface-hub==0.36.2
+tokenizers==0.22.2
+lxml==6.2.1

@@ -4,24 +4,16 @@ web_service.py
 Handles live web search using Tavily.
 """
 
-import os
-
 from tavily import TavilyClient
-from dotenv import load_dotenv
-from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-ENV_PATH = BASE_DIR / ".env"
+from settings import TAVILY_API_KEY
 
-load_dotenv(dotenv_path=ENV_PATH)
-
-
-client = TavilyClient(
-    api_key=os.getenv("TAVILY_API_KEY")
-)
+client = TavilyClient(api_key=TAVILY_API_KEY) if TAVILY_API_KEY else None
 
 
 def search_web(query: str) -> str:
+    if client is None:
+        raise ValueError("Tavily is not configured.")
 
     response = client.search(
 
@@ -31,7 +23,8 @@ def search_web(query: str) -> str:
 
         max_results=5,
 
-        include_answer=True
+        include_answer=True,
+        timeout=15,
     )
 
     answer = response.get("answer", "")

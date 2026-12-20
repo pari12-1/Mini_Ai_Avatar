@@ -1,11 +1,8 @@
-import { createContext, useContext, useState } from "react";
-
-const AvatarContext = createContext();
+import { useState } from "react";
+import { AvatarContext } from "./useAvatar";
 
 export function AvatarProvider({ children }) {
   const [animation, setAnimation] = useState("Idle");
-
-  console.log("Current animation:", animation);
 
   return (
     <AvatarContext.Provider
@@ -18,8 +15,4 @@ export function AvatarProvider({ children }) {
       {children}
     </AvatarContext.Provider>
   );
-}
-
-export function useAvatar() {
-  return useContext(AvatarContext);
 }

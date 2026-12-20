@@ -1,62 +1,36 @@
-from database.chroma_db import collection
-from datetime import datetime
-import uuid
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from database.chroma_db import memory_collection
 
 
-def save_memory(user_message, assistant_response):
-    """
-    Store conversation in ChromaDB
-    """
-
-    collection.add(
-        ids=[str(uuid.uuid4())],
-
-        documents=[
-            user_message
-        ],
-
+def save_memory(session_id: str, user_message: str, assistant_response: str):
+    memory_collection.add(
+        ids=[str(uuid4())],
+        documents=[user_message],
         metadatas=[
             {
+                "session_id": session_id,
                 "assistant_response": assistant_response,
-                "timestamp": str(datetime.now()),
-                "type": "conversation"
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "type": "conversation",
             }
-        ]
+        ],
     )
 
 
-def search_memory(query):
-    """
-    Retrieve previous conversations
-    """
-
-    results = collection.query(
+def search_memory(session_id: str, query: str):
+    results = memory_collection.query(
         query_texts=[query],
         n_results=3,
-
-        include=[
-            "documents",
-            "metadatas",
-            "distances"
-        ]
+        where={"session_id": session_id},
+        include=["documents", "metadatas"],
     )
-
-    memories = []
-
-
-    if results["documents"]:
-
-        for i in range(len(results["documents"][0])):
-
-            memories.append(
-                {
-                    "user_message": results["documents"][0][i],
-                    "assistant_response": results["metadatas"][0][i]
-                    ["assistant_response"],
-                    "timestamp": results["metadatas"][0][i]
-                    ["timestamp"]
-                }
-            )
-
-
-    return memories
+    return [
+        {
+            "user_message": document,
+            "assistant_response": metadata["assistant_response"],
+            "timestamp": metadata["timestamp"],
+        }
+        for document, metadata in zip(results["documents"][0], results["metadatas"][0])
+    ]

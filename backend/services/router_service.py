@@ -5,6 +5,8 @@ Decides whether a user question requires
 live internet information or not.
 """
 
+import re
+
 LIVE_KEYWORDS = [
 
     # Time related
@@ -52,14 +54,11 @@ LIVE_KEYWORDS = [
     "election"
 ]
 
+LIVE_PATTERN = re.compile(
+    r"\b(?:" + "|".join(re.escape(keyword) for keyword in LIVE_KEYWORDS) + r")\b",
+    re.IGNORECASE,
+)
+
 
 def needs_web_search(question: str) -> bool:
-
-    question = question.lower()
-
-    for keyword in LIVE_KEYWORDS:
-
-        if keyword in question:
-            return True
-
-    return False
+    return bool(LIVE_PATTERN.search(question))

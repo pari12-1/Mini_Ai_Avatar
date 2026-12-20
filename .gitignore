@@ -14,6 +14,7 @@
 venv/
 env/
 .venv/
+.venv311/
 ENV/
 
 __pycache__/
@@ -42,7 +43,7 @@ fastapi.log
 
 .cache/
 .whisper/
-
+.huggingface/
 
 # ==================================
 # Chroma Database
@@ -147,3 +148,11 @@ backend/piper/*.wav
 
 # Generated TTS audio
 backend/static/speech.wav
+
+# ==================================
+# Generated Application Data
+# ==================================
+
+/data/
+/backend/data/
+backend/static/*.wav

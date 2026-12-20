@@ -111,6 +111,18 @@
   letter-spacing: 0.02em;
 }
 
+.status-badge.status-unavailable {
+  color: #cbd5e1;
+  background: #1e293b;
+  border-color: #334155;
+}
+
+.status-unavailable .online-dot {
+  background: #94a3b8;
+  animation: none;
+  box-shadow: none;
+}
+
 /* ===================== Animation ===================== */
 
 @keyframes pulse-dot {

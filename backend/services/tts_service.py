@@ -1,45 +1,19 @@
-from piper import PiperVoice
-import wave
-import os
+from base64 import b64encode
+from io import BytesIO
+from threading import Lock
 import re
 import unicodedata
+import wave
+
+from piper_tts import PiperVoice
+
+from settings import BACKEND_DIR
 
 
-# ==========================================
-# Base Directory
-# ==========================================
+MODEL_PATH = BACKEND_DIR / "models" / "piper" / "en_US-lessac-medium.onnx"
+voice = None
+voice_lock = Lock()
 
-BASE_DIR = os.path.dirname(
-    os.path.dirname(__file__)
-)
-
-# ==========================================
-# Piper Voice Model
-# ==========================================
-
-MODEL_PATH = os.path.join(
-    BASE_DIR,
-    "models",
-    "piper",
-    "en_US-lessac-medium.onnx"
-)
-
-# ==========================================
-# Load Piper Once
-# ==========================================
-
-try:
-    voice = PiperVoice.load(MODEL_PATH)
-    #print("✅ Piper TTS model loaded")
-
-except Exception as e:
-    #print("❌ Failed to load Piper:", e)
-    voice = None
-
-
-# ==========================================
-# Clean LLM Output for TTS
-# ==========================================
 
 def clean_text_for_tts(text: str) -> str:
     """
@@ -148,40 +122,18 @@ def clean_text_for_tts(text: str) -> str:
     return text.strip()
 
 
-# ==========================================
-# Text → Speech
-# ==========================================
+def text_to_speech(text: str) -> str | None:
+    global voice
 
-def text_to_speech(text: str):
-
-    if voice is None:
-        raise Exception("Piper model not loaded")
-
-    # Clean text before sending to Piper
     clean_text = clean_text_for_tts(text)
+    if not clean_text:
+        return None
 
-    static_dir = os.path.join(
-        BASE_DIR,
-        "static"
-    )
+    wav_data = BytesIO()
+    with voice_lock:
+        if voice is None:
+            voice = PiperVoice.load(MODEL_PATH)
+        with wave.open(wav_data, "wb") as wav_file:
+            voice.synthesize_wav(clean_text, wav_file)
 
-    os.makedirs(
-        static_dir,
-        exist_ok=True
-    )
-
-    output_path = os.path.join(
-        static_dir,
-        "speech.wav"
-    )
-
-    with wave.open(output_path, "wb") as wav_file:
-
-        voice.synthesize_wav(
-            clean_text,
-            wav_file
-        )
-
-    print("🔊 Speech generated")
-
-    return "speech.wav"
+    return "data:audio/wav;base64," + b64encode(wav_data.getvalue()).decode("ascii")

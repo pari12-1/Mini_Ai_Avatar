@@ -1,31 +1,23 @@
+import logging
 import os
-from pathlib import Path
 
-from dotenv import load_dotenv
-from openai import OpenAI
+from openai import APIStatusError, OpenAI
 
 from services.emotion_service import detect_emotion
 from services.emotion_rules import get_emotion_rules
 from services.prompt_builder import build_prompt
-
-# ============================================================
-# Load Environment Variables
-# ============================================================
-
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-ENV_PATH = BASE_DIR / ".env"
-
-load_dotenv(dotenv_path=ENV_PATH)
+from settings import OPENROUTER_API_KEY, OPENROUTER_MODEL
 
 
-# ============================================================
-# OpenRouter Client
-# ============================================================
-
-client = OpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    
+client = (
+    OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+        timeout=45.0,
+        max_retries=0,
+    )
+    if OPENROUTER_API_KEY
+    else None
 )
 
 
@@ -333,40 +325,63 @@ def generate_response(user_message, memories,  document_results=None, web_result
     # 6. Call LLM
     # ==========================================================
 
-    response = client.chat.completions.create(
+    messages = [
+        {"role": "system", "content": f"{SYSTEM_PROMPT}\nResponse style: {response_style}"},
+        {"role": "user", "content": final_prompt},
+    ]
+    return {"reply": _request_reply(messages), "emotion": emotion}
 
-       model="poolside/laguna-s-2.1:free",
-        #model="google/gemma-3-4b-it:free",
-      
 
-        temperature=0.7,
+logger = logging.getLogger(__name__)
 
-        max_tokens=800,
 
-        extra_body={
-            "provider": {
-                "sort": "throughput"
-            }
-        },
+class ReplyError(Exception):
+    """No usable text was returned by the chat provider."""
 
-        messages=[
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT,
-            },
-            {
-                "role": "user",
-                "content": final_prompt,
-            },
-        ],
-    )
 
-    # ==========================================================
-    # 7. Return Reply + Emotion
-    # ==========================================================
-    reply = response.choices[0].message.content
+def _request_reply(messages):
+    if client is None:
+        raise ReplyError("missing_client")
 
-    return {
-        "reply": reply.strip(),
-        "emotion": emotion,
-    }
+    primary = (OPENROUTER_MODEL or "").strip() or "openrouter/free"
+    models = [primary]
+    if os.getenv("NYRA_FREE_FALLBACK") == "1" or primary == "openrouter/free":
+        models.append("openrouter/free")
+
+    for attempt, model in enumerate(models, start=1):
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=0.7,
+                max_tokens=4096,
+                extra_body={
+                    "reasoning": {
+                        "effort": "low"
+                    }
+                },
+            )
+        except APIStatusError as error:
+            if attempt == len(models) or error.status_code not in (502, 503, 504):
+                raise
+            logger.warning("OpenRouter status=%s model=%s, trying free router", error.status_code, model)
+            continue
+        except ValueError as error:
+            raise ReplyError("sdk_value_error") from error
+
+        choices = getattr(response, "choices", None)
+        choice = choices[0] if choices else None
+        message = getattr(choice, "message", None)
+        reason = getattr(choice, "finish_reason", None)
+        if reason == "content_filter" or getattr(message, "refusal", None):
+            raise ReplyError("filtered")
+        content = getattr(message, "content", None)
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+
+        problem = "empty_text" if choices else "missing_choices"
+        logger.warning("OpenRouter model=%s attempt=%d issue=%s finish=%s",
+                       model, attempt, problem, reason)
+        if getattr(response, "error", None) or reason not in (None, "length", "stop"):
+            raise ReplyError("provider_error")
+    raise ReplyError(problem)

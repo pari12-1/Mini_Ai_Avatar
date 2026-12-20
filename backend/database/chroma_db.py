@@ -1,12 +1,10 @@
 import chromadb
-from chromadb.config import Settings
+
+from settings import DATA_DIR
 
 
-client = chromadb.PersistentClient(
-    path="./database/chroma_storage"
-)
+memory_client = chromadb.PersistentClient(path=str(DATA_DIR / "chroma_storage"))
+memory_collection = memory_client.get_or_create_collection("avatar_memory")
 
-
-collection = client.get_or_create_collection(
-    name="avatar_memory"
-)
+document_client = chromadb.PersistentClient(path=str(DATA_DIR / "chroma_db"))
+document_collection = document_client.get_or_create_collection("documents")

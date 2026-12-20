@@ -27,7 +27,7 @@ The assistant remembers previous conversations using vector memory.
 
 Technologies:
 - ChromaDB
-- Sentence Transformers
+- ONNX MiniLM
 
 Flow:
 ```
@@ -123,7 +123,7 @@ AI Response
 Piper TTS
      |
      ↓
-speech.wav
+WAV audio in chat response
      |
      ↓
 Audio Playback
@@ -179,7 +179,7 @@ Avatar Animation
 | Python | Backend Logic |
 | OpenRouter | LLM API |
 | ChromaDB | Vector Database |
-| Sentence Transformers | Embeddings |
+| ONNX MiniLM | Embeddings |
 | Piper TTS | Speech Generation |
 | PyPDF | PDF Processing |
 | python-docx | DOCX Processing |
@@ -193,160 +193,49 @@ Mini_AI_Avatar/
 
 │
 ├── backend/
-│
-│── main.py
-│
-├── api/
-│   ├── chat.py
-│   ├── speech.py
-│   └── upload.py
-│
-├── services/
-│   ├── llm_service.py
-│   ├── memory_service.py
-│   ├── document_service.py
-│   ├── emotion_service.py
-│   ├── router_service.py
-│   ├── web_service.py
-│   └── tts_service.py
-│
-├── database/
-│   └── chroma_db/
-│
-├── uploads/
-│   └── documents/
-│
-└── static/
-    └── speech.wav
-│
-└── frontend/
-    ├── src/
-    ├── components/
-    ├── avatar/
-    └── ChatPanel.jsx
+│   ├── main.py
+│   ├── api/
+│   ├── services/
+│   ├── database/
+│   └── models/piper/
+├── frontend/
+│   ├── public/
+│   └── src/
+├── Dockerfile
+└── requirement.txt
 ```
 
 ---
 
-# ⚙️ Installation Guide
+# Run locally
 
-## Requirements
+Use Python 3.12 and Node.js 22.12 or later.
 
-Install:
+1. Copy [`.env.example`](.env.example) to `.env` at the project root. Set `OPENROUTER_API_KEY` for chat and `TAVILY_API_KEY` for live web search. Set `OPENROUTER_MODEL` if you want a specific model. The default is `openrouter/free`.
+2. Create a Python virtual environment with `python -m venv .venv`. Activate it with `.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash.
+3. Install dependencies and serve the production frontend with FastAPI.
 
-- Python 3.11+
-- Node.js 18+
-- Git
+    ```sh
+    python -m pip install -r requirement.txt
+    npm --prefix frontend ci
+    npm --prefix frontend run build
+    python -m uvicorn main:app --app-dir backend
+    ```
 
----
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). For hot reloading, keep FastAPI running and use `npm --prefix frontend run dev` in another terminal. Vite proxies API calls to FastAPI. Local development downloads each model when its feature is first used.
 
-# Backend Setup
+# Deploy a single container
 
-Go to backend folder:
+The [Dockerfile](Dockerfile) builds the React frontend, installs the Python dependencies, and caches the embedding, emotion, and Whisper models. FastAPI serves the UI and API on the same port.
 
-```bash
-cd backend
+```sh
+docker build -t nyra-avatar .
+docker run --rm -p 127.0.0.1:8000:8000 --env-file .env -e AVATAR_SECURE_COOKIE=0 --mount source=nyra-data,target=/app/data nyra-avatar
 ```
 
-Create virtual environment:
+For a live deployment, point your Docker host at the repository root. Configure the server-side keys in the host's secret settings and set the health check to `/health`. The container uses the host's `PORT` and defaults to port 8000. Keep the default secure cookie setting on HTTPS. Mount a writable volume at `/app/data` to keep Chroma records across restarts. Use one replica with the embedded Chroma databases.
 
-```bash
-python -m venv venv
-```
-
-Activate environment:
-
-### Windows
-
-```bash
-venv\Scripts\activate
-```
-
-### Linux / Mac
-
-```bash
-source venv/bin/activate
-```
-
-Install dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-Create `.env` file inside backend:
-
-```
-OPENROUTER_API_KEY=your_openrouter_key
-TAVILY_API_KEY=your_tavily_key
-```
-
-Start backend:
-
-```bash
-python -m uvicorn main:app --reload
-```
-
-Backend runs:
-
-```
-http://localhost:8000
-```
-
----
-
-# Frontend Setup
-
-Open another terminal.
-
-Go to frontend:
-
-```bash
-cd frontend
-```
-
-Install packages:
-
-```bash
-npm install
-```
-
-Start frontend:
-
-```bash
-npm run dev
-```
-
-Frontend runs:
-
-```
-http://localhost:5173
-```
-
----
-
-# 🔊 Piper TTS Setup
-
-Download Piper TTS for your operating system.
-
-Required files:
-
-```
-piper/
-│
-├── piper.exe
-│
-├── models/
-│   └── en_US-lessac-medium.onnx
-│
-└── espeak-ng-data/
-```
-
-The backend uses Piper to generate:
-
-```
-backend/static/speech.wav
-```
+After deployment, open the HTTPS URL, confirm the avatar loads, send a chat message, upload a PDF or DOCX and ask about it, and test the microphone. The health endpoint reports whether the provider keys are configured. A successful reply and live search confirm the respective provider connections.
 
 ---
 
@@ -362,6 +251,8 @@ Location:
 ```
 backend/database/chroma_db/
 ```
+
+The app scopes conversation memory and document retrieval to a browser session. Existing unscoped records remain on disk. The cookie expires after 30 days.
 
 Embedding model:
 
