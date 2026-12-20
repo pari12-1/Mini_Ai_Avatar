@@ -1,0 +1,20 @@
+{
+  "rewrites": [
+    {
+      "source": "/chat",
+      "destination": "https://nyra-ai-avatar.onrender.com/chat"
+    },
+    {
+      "source": "/upload",
+      "destination": "https://nyra-ai-avatar.onrender.com/upload"
+    },
+    {
+      "source": "/speech",
+      "destination": "https://nyra-ai-avatar.onrender.com/speech"
+    },
+    {
+      "source": "/health",
+      "destination": "https://nyra-ai-avatar.onrender.com/health"
+    }
+  ]
+}
