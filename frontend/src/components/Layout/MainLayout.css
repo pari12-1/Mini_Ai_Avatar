@@ -1,25 +1,73 @@
+/* Keep the header and composer on screen. Only messages and history scroll. */
+#root > div:first-child {
+  width: 100% !important;
+  height: 100% !important;
+  height: 100dvh !important;
+}
+#root .header { flex: none; }
 .main-layout {
-    display: flex;
-    /* gap: 20px; */
-    padding: 20px;
-    height: calc(100vh - 120px);
+  display: grid;
+  grid-template-columns: minmax(0, 24fr) minmax(0, 76fr);
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  padding: 12px 20px max(16px, env(safe-area-inset-bottom));
 }
-
-.left-panel,
-.right-panel {
-    flex: 1;
-    min-width: 0;
+.main-layout :is(.avatar-panel,.chat-panel) {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
 }
-
-@media (max-width: 1000px) {
-
-    .main-layout {
-        flex-direction: column;
-        height: auto;
-    }
-
-    .left-panel,
-    .right-panel {
-        width: 100%;
-    }
+.main-layout :is(.avatar-body,.chat-card,.message-wrapper,.message-file-info,.uploaded-file-left,.uploaded-file-left > div,.chat-input-container input,.history-item > div:first-child) {
+  min-width: 0;
+  min-height: 0;
+}
+.main-layout :is(.chat-header,.chat-input,.message-row) {flex-shrink: 0}
+.main-layout .chat-messages {min-height: 0; gap: 14px; overscroll-behavior: contain}
+.main-layout .message-wrapper {max-width: 95%}
+.main-layout .message {max-width: 100%; overflow-wrap: anywhere}
+.main-layout .message :is(pre,table,img) {max-width: 100%; overflow-x: auto}
+.main-layout .message table {display: block}
+.main-layout .message-file-card {max-width: min(280px,100%)}
+.main-layout :is(.message-file-name,.uploaded-file-name,.history-title,.chat-footer span) {overflow-wrap: anywhere}
+.main-layout .remove-file-btn {flex-shrink: 0}
+#root .history-sidebar {width: min(340px,100%); height: 100dvh; padding-bottom: env(safe-area-inset-bottom)}
+#root .history-list {min-height: 0}
+#root .history-item > div:first-child {min-width: 0; overflow-wrap: anywhere}
+@media (max-width: 1024px), (max-height: 600px) {
+  .main-layout {padding: 0 10px max(10px,env(safe-area-inset-bottom))}
+  #root .header {padding: 8px 14px}
+  .main-layout .chat-title {display: none}
+  .main-layout .chat-header {padding: 8px 10px}
+  .main-layout .chat-actions {width: 100%; gap: 8px}
+  .main-layout .chat-actions button {height: 42px; padding: 0 12px; flex: 1}
+  .main-layout .chat-actions button:last-child {flex: 0 0 44px}
+  .main-layout .chat-input {padding: 9px}
+  .main-layout .chat-input-container {gap: 4px; padding: 4px}
+  #root input {font-size: 16px}
+  .main-layout .chat-input-container button {flex: 0 0 40px; height: 42px}
+  .main-layout .chat-footer {display: none}
+  .main-layout .chat-messages {padding: 10px; gap: 8px}
+  .main-layout .message {padding: 10px 13px; line-height: 1.5}
+  .main-layout .uploaded-file-card {padding: 8px; margin: 0 0 8px}
+  .main-layout .uploaded-file-name {white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
+  .main-layout .chat-card {border-radius: 16px}
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .main-layout {grid-template-columns: minmax(0,1fr); grid-template-rows: min(24dvh,220px) minmax(0,1fr)}
+  #root .logo-text p {display: none}
+  #root .logo-icon {width: 36px; height: 36px}
+  .main-layout:focus-within:has(.chat-input input:focus) {grid-template-rows: 0 minmax(0,1fr)}
+  .main-layout:has(.chat-input input:focus) .avatar-panel {overflow: hidden}
+}
+@media (max-height: 500px) {
+  #root .header {display: none}
+  .main-layout {padding: 4px 6px}
+  .main-layout .chat-header,.main-layout .chat-input {padding: 4px}
+}
+@media (max-width: 540px) and (max-height: 500px) {
+  .main-layout {grid-template-columns: minmax(0,1fr);grid-template-rows: minmax(0,1fr)}
+  .main-layout .avatar-panel {display: none}
 }
