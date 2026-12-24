@@ -10,6 +10,15 @@ import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 const lite = import.meta.env.PROD;
+function nyraVoice(voices) {
+  const english = voices.filter(v => /^en(?:[-_]|$)/i.test(v.lang) && !/\bmale\b/i.test(v.name));
+  for (const pattern of [/\b(Aria|Jenny|Samantha|Ava|Zira|Hazel|Heera|Neerja|Sonia|Susan|Karen|Victoria|Moira|Tessa|Serena|Veena|Allison|Joanna|Natasha|Michelle|Emma|Salli|Libby|Catherine)\b/i, /\bfemale\b/i, /^Google US English$/i]) {
+    const voice = english.find(v => pattern.test(v.name));
+    if (voice) return voice;
+  }
+  return null;
+}
+
 const defaultMessages = [
   {
     sender: "ai",
@@ -95,6 +104,11 @@ export default function ChatPanel() {
     }
   }
 
+  const waiting = useRef(null);
+  useEffect(() => {
+    window.speechSynthesis?.getVoices();
+    return () => waiting.current?.();
+  }, []);
   const speechRef = useRef(null);
   const [voiceError, setVoiceError] = useState("");
   useEffect(() => () => {
@@ -106,6 +120,7 @@ export default function ChatPanel() {
   }, []);
 
   function stopSpeech() {
+    waiting.current?.();
     const audio = audioRef.current;
     audioRef.current = null;
     audio?.pause();
@@ -127,12 +142,13 @@ export default function ChatPanel() {
       const fail = () => {
         speechRef.current = null;
         setAnimation("Idle");
-        setVoiceError("Speech unavailable. Check browser sound and installed voices, then try Read aloud.");
+        setVoiceError("Speech unavailable. Check browser sound and voice settings.");
       };
       if (!synth || !window.SpeechSynthesisUtterance) return fail();
       const plain = String(text || "").replace(/```[\s\S]*?```/g, " Code block. ")
         .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*#`]/g, "").trim();
       const parts = plain.match(/.{1,170}(?:\s+|$)|.{1,170}/gs) || [];
+      let voice = nyraVoice(synth.getVoices());
       function next() {
         if (mutedRef.current || !parts.length) {
           speechRef.current = null;
@@ -141,6 +157,8 @@ export default function ChatPanel() {
         }
         try {
           const item = new window.SpeechSynthesisUtterance(parts.shift());
+          item.voice = voice;
+          item.lang = voice.lang;
           speechRef.current = item;
           item.onstart = () => { if (speechRef.current === item) speaking(); };
           item.onend = () => { if (speechRef.current === item) next(); };
@@ -149,7 +167,27 @@ export default function ChatPanel() {
           synth.speak(item);
         } catch { fail(); }
       }
-      next();
+      if (voice) return next();
+      const timer = setTimeout(() => {
+        cleanup();
+        voice = nyraVoice(synth.getVoices());
+        if (voice) next();
+        else {
+          setAnimation("Idle");
+          setVoiceError("No supported female English voice found. Try Microsoft Zira in Windows.");
+        }
+      }, 2500);
+      function cleanup() {
+        clearTimeout(timer);
+        synth.removeEventListener("voiceschanged", ready);
+        waiting.current = null;
+      }
+      function ready() {
+        voice = nyraVoice(synth.getVoices());
+        if (voice) { cleanup(); next(); }
+      }
+      waiting.current = cleanup;
+      synth.addEventListener("voiceschanged", ready);
     };
     if (!source) return fallback();
     try {
@@ -516,13 +554,7 @@ return (
             </ReactMarkdown>
 
           )}
-          {msg.sender === "ai" && !msg.loading && msg.text && !isMuted && (
-            <button type="button" disabled={isBusy}
-              style={{background:"transparent",color:"#bfdbfe",border:0,padding:"8px 0",fontSize:13}}
-              onClick={() => playSpeech(null, msg.emotion, msg.text)}>
-              🔊 Read aloud
-            </button>
-          )}
+
 
         </div>
 
@@ -683,4 +715,5 @@ return (
 </section>
 );
 }
+
 
