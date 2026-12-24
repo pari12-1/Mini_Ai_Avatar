@@ -9,6 +9,7 @@ import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
+const lite = import.meta.env.PROD;
 const defaultMessages = [
   {
     sender: "ai",
@@ -94,38 +95,86 @@ export default function ChatPanel() {
     }
   }
 
+  const speechRef = useRef(null);
+  const [voiceError, setVoiceError] = useState("");
+  useEffect(() => () => {
+    audioRef.current?.pause();
+    if (speechRef.current) {
+      speechRef.current = null;
+      window.speechSynthesis?.cancel();
+    }
+  }, []);
+
   function stopSpeech() {
     const audio = audioRef.current;
     audioRef.current = null;
     audio?.pause();
+    if (speechRef.current) {
+      speechRef.current = null;
+      window.speechSynthesis?.cancel();
+    }
+    setVoiceError("");
+    setAnimation("Idle");
   }
 
-  function playSpeech(source, emotion) {
-    if (!source) {
-      setAnimation("Idle");
-      return;
-    }
-
-    const audio = new Audio(source);
-    audioRef.current = audio;
-    audio.muted = mutedRef.current;
-    const finish = () => {
-      if (audioRef.current === audio) setAnimation("Idle");
-    };
-    audio.onplay = () => {
-      if (audioRef.current === audio) {
-        setAnimation(emotionAnimations[emotion?.toLowerCase()] || "Speaking");
+  function playSpeech(source, emotion, text) {
+    stopSpeech();
+    if (mutedRef.current) return;
+    const speaking = () => setAnimation(emotionAnimations[emotion?.toLowerCase()] || "Speaking");
+    const fallback = () => {
+      if (mutedRef.current) return;
+      const synth = window.speechSynthesis;
+      const fail = () => {
+        speechRef.current = null;
+        setAnimation("Idle");
+        setVoiceError("Speech unavailable. Check browser sound and installed voices, then try Read aloud.");
+      };
+      if (!synth || !window.SpeechSynthesisUtterance) return fail();
+      const plain = String(text || "").replace(/```[\s\S]*?```/g, " Code block. ")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*#`]/g, "").trim();
+      const parts = plain.match(/.{1,170}(?:\s+|$)|.{1,170}/gs) || [];
+      function next() {
+        if (mutedRef.current || !parts.length) {
+          speechRef.current = null;
+          setAnimation("Idle");
+          return;
+        }
+        try {
+          const item = new window.SpeechSynthesisUtterance(parts.shift());
+          speechRef.current = item;
+          item.onstart = () => { if (speechRef.current === item) speaking(); };
+          item.onend = () => { if (speechRef.current === item) next(); };
+          item.onerror = () => { if (speechRef.current === item) fail(); };
+          if (synth.paused) synth.resume();
+          synth.speak(item);
+        } catch { fail(); }
       }
+      next();
     };
-    audio.onended = finish;
-    audio.onerror = finish;
-    audio.play().catch(finish);
+    if (!source) return fallback();
+    try {
+      const audio = new Audio(source);
+      audioRef.current = audio;
+      audio.onplay = () => { if (audioRef.current === audio) speaking(); };
+      audio.onended = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setAnimation("Idle");
+        }
+      };
+      audio.onerror = () => {
+        if (audioRef.current !== audio) return;
+        audioRef.current = null;
+        fallback();
+      };
+      audio.play().catch(audio.onerror);
+    } catch { fallback(); }
   }
 
   function toggleMute() {
     mutedRef.current = !mutedRef.current;
     setIsMuted(mutedRef.current);
-    if (audioRef.current) audioRef.current.muted = mutedRef.current;
+    if (mutedRef.current) stopSpeech();
   }
 
   async function sendMessage(customMessage = input) {
@@ -151,7 +200,7 @@ export default function ChatPanel() {
       const finalMessages = [...pending, { sender: "ai", text: data.reply, emotion: data.emotion }];
       setMessages(finalMessages);
       saveConversation(finalMessages);
-      playSpeech(data.audio, data.emotion);
+      playSpeech(data.audio, data.emotion, data.reply);
     } catch (error) {
       setMessages([...pending, {
         sender: "ai",
@@ -169,6 +218,26 @@ export default function ChatPanel() {
       return;
     }
 
+    if (lite) {
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const warn = () => setMessages(prev => [...prev, {sender:"ai", text:"Voice input unavailable. Check microphone access or type your question."}]);
+      if (!Recognition) { warn(); return; }
+      stopSpeech();
+      try {
+        const recognition = new Recognition();
+        mediaRecorderRef.current = recognition;
+        recognition.lang = "en-IN";
+        recognition.onresult = event => {
+          setIsRecording(false);
+          sendMessage(event.results[0][0].transcript);
+        };
+        recognition.onerror = () => { setIsRecording(false); warn(); };
+        recognition.onend = () => setIsRecording(false);
+        recognition.start();
+        setIsRecording(true);
+      } catch { setIsRecording(false); warn(); }
+      return;
+    }
     let stream;
     try {
       stopSpeech();
@@ -447,6 +516,13 @@ return (
             </ReactMarkdown>
 
           )}
+          {msg.sender === "ai" && !msg.loading && msg.text && !isMuted && (
+            <button type="button" disabled={isBusy}
+              style={{background:"transparent",color:"#bfdbfe",border:0,padding:"8px 0",fontSize:13}}
+              onClick={() => playSpeech(null, msg.emotion, msg.text)}>
+              🔊 Read aloud
+            </button>
+          )}
 
         </div>
 
@@ -455,6 +531,7 @@ return (
     </div>
   ))}
 
+  {voiceError && <div role="status">{voiceError}</div>}
   <div ref={bottomRef}></div>
 
 </div>
@@ -606,3 +683,4 @@ return (
 </section>
 );
 }
+
